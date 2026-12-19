@@ -4,7 +4,7 @@
 Он описывает, **что это за программа, как она устроена, что нельзя ломать и как проверять
 изменения**. Архитектурные компромиссы и их причины — в [DECISIONS.md](DECISIONS.md).
 
-Обновлён: 2026-11-22, версия 1.2.1.
+Обновлён: 2026-12-20, версия 1.2.2.
 
 ---
 
@@ -186,7 +186,12 @@ RegisterHotKey (скрытое окно, отдельный залоченный
   второй экземпляр перезапишет `ipc.port` и сломает IPC работающего демона. Нельзя
   переставлять `Preflight` после IPC.
 - **Linux:** `ipc.Listen` сначала пробует подключиться к существующему сокету; живой демон
-  не отбирается. Второй `janus daemon` завершается.
+  не отбирается. Второй `janus daemon` той же сессии завершается.
+- **Смена графической сессии:** если старый демон пережил logout/login
+  (`KillUserProcesses=no`) и его `sessionKey` (`boot_id`, `DISPLAY`, `XAUTHORITY`,
+  `DBUS_SESSION_BUS_ADDRESS`, `XDG_SESSION_ID`) отличается, новый `janus daemon`
+  останавливает старый (IPC `quit` или `/proc/<pid>/environ` + SIGTERM) и занимает сокет
+  с актуальными credentials. Нельзя убирать `maybeTakeoverDaemon` из `runDaemon`.
 
 ### 4.7. Конфиг
 
@@ -388,3 +393,5 @@ JANUS_CONFIG_DIR=/tmp/janus-cfg /tmp/janus diag
 - [AGENTS.md](AGENTS.md) — короткая памятка для агентов.
 - [docs/incident-2026-11-22-reboot.md](docs/incident-2026-11-22-reboot.md) — разбор
   перезагрузки 22.11.2026.
+- [docs/incident-2026-12-19-session-restart.md](docs/incident-2026-12-19-session-restart.md) — разбор
+  перезапуска графической сессии 19.12.2026.

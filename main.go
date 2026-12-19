@@ -25,7 +25,7 @@ import (
 )
 
 // Version is the program version.
-const Version = "1.2.1"
+const Version = "1.2.2"
 
 // platform is the per-OS half of the daemon.
 type platform interface {
@@ -262,6 +262,15 @@ func logf(format string, args ...any) {
 	}
 }
 
+// sessionKey identifies the graphical session that owns the X11/D-Bus
+// connections. It changes when the user logs out and back in, or when
+// Xwayland restarts with a new authentication file.
+func sessionKey() string {
+	return fmt.Sprintf("boot=%s display=%s xauth=%s dbus=%s session=%s",
+		bootID(), os.Getenv("DISPLAY"), os.Getenv("XAUTHORITY"),
+		os.Getenv("DBUS_SESSION_BUS_ADDRESS"), os.Getenv("XDG_SESSION_ID"))
+}
+
 func bootID() string {
 	b, err := os.ReadFile("/proc/sys/kernel/random/boot_id")
 	if err != nil {
@@ -358,6 +367,9 @@ func runDaemon() {
 		bootID(), sessionName(), os.Args)
 	logf("config=%s log=%s exe=%s enabled=%v source=%s main=%s alt=%s",
 		a.store.FilePath(), logPath(), exePath(), cfg.Enabled, cfg.Source, cfg.HotkeyMain, cfg.HotkeyAlt)
+	logf("session env: display=%s xauth=%s session_id=%s dbus=%s",
+		os.Getenv("DISPLAY"), os.Getenv("XAUTHORITY"), os.Getenv("XDG_SESSION_ID"),
+		os.Getenv("DBUS_SESSION_BUS_ADDRESS"))
 
 	// Windows claims its single-instance mutex before the IPC port file is
 	// touched, so a second copy cannot break the running daemon.
@@ -368,6 +380,12 @@ func runDaemon() {
 			return
 		}
 	}
+
+	// On Linux a daemon from a previous graphical session can survive logout
+	// (KillUserProcesses=no). Its X11/D-Bus credentials are then stale, and
+	// the fresh autostart copy would just hit "already running". Replace that
+	// stale daemon before taking the socket; same-session copies still refuse.
+	maybeTakeoverDaemon()
 
 	ln, err := ipc.Listen()
 	if err != nil {
@@ -488,6 +506,11 @@ func (a *app) dispatchIPC(cmd string) string {
 		return fmt.Sprintf("enabled=%v", a.store.Get().Enabled)
 	case "reload":
 		a.invalidateStatus()
+		return "ok"
+	case "session":
+		return sessionKey()
+	case "quit":
+		a.shutdown()
 		return "ok"
 	}
 	return "err: unknown command " + cmd
